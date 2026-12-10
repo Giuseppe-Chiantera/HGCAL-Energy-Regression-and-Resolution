@@ -21,7 +21,7 @@ Evaluated on a dedicated test set of **200,000 unseen events** across 12 energy 
 | **SUM Baseline** | 21.19% | 0.62% | Pronounced negative bias due to longitudinal leakage |
 
 <p align="center">
-  <img src="assets/energy_resolution.png" alt="HGCAL Energy Resolution Comparison" width="85%">
+  <img src="assets/resolution_comparison_curva.png" alt="HGCAL Energy Resolution Comparison" width="85%">
 </p>
 
 ---
@@ -38,7 +38,7 @@ $$u = \frac{2}{\sqrt{3}}\left(\frac{x}{d}\right), \qquad v = \frac{y}{d} - \frac
 * **Calibration & Log-Scaling:** Hit energies are converted from MIPs to GeV ($\alpha_{\text{fix}} = 10.6\text{ MeV/MIP}$) and log-transformed via $\ln(1 + x)$ alongside target energies (`expm1` inverted at inference) to compress the 10–350 GeV dynamic range and stabilize gradient descent.
 
 <p align="center">
-  <img src="assets/hex_to_skewed_grid.png" alt="Hexagonal to Skewed Grid Pre-processing" width="85%">
+  <img src="assets/pre processing.png" alt="Hexagonal to Skewed Grid Pre-processing" width="85%">
 </p>
 
 ---
@@ -111,9 +111,6 @@ The network (**543,905 trainable parameters**) fuses learned 3D convolutional fe
 | **Physics Features (31 dims)** | Log-normalized total energy (`g_sum`, 1), longitudinal center-of-gravity (`z_cg`, 1), layer-by-layer energy profile (`E_z`, 28), transverse lateral spread (`lat_spread`, 1) |
 | **FC Head** | `Linear(1087 → 256 → 128 → 1)` with `SiLU` activations and `Dropout(0.2 / 0.1)` |
 
-<p align="center">
-  <img src="assets/model_architecture.png" alt="HGCAL_Net 3D CNN Architecture" width="90%">
-</p>
 
 ---
 
@@ -126,7 +123,7 @@ $$\mathcal{L} = \frac{1}{N} \sum_{i=1}^{N} w_i \cdot \ln\left(\cosh\left(\frac{E
 * **Optimizer & Schedule:** `AdamW` with decoupled weight decay, `OneCycleLR` (peak LR `5e-4`, cosine annealing) for 120 epochs, and gradient clipping (`max_norm = 1.0`).
 
 <p align="center">
-  <img src="assets/residuals_comparison.png" alt="Residual Distributions CNN vs Reco Baseline" width="85%">
+  <img src="assets/stacked_fits.png" alt="Residual Distributions CNN vs Reco Baseline" width="85%">
 </p>
 
 ---
