@@ -37,9 +37,9 @@ $$u = \frac{2}{\sqrt{3}}\left(\frac{x}{d}\right), \qquad v = \frac{y}{d} - \frac
 * **Voxelization:** $(u, v, z)$ coordinates are discretized into a fixed **$28 \times 15 \times 15$** tensor (Depth $\times$ Height $\times$ Width), summing calibrated hit energies inside each voxel.
 * **Calibration & Log-Scaling:** Hit energies are converted from MIPs to GeV ($\alpha_{\text{fix}} = 10.6\text{ MeV/MIP}$) and log-transformed via $\ln(1 + x)$ alongside target energies (`expm1` inverted at inference) to compress the 10–350 GeV dynamic range and stabilize gradient descent.
 
-<p align="center">
-  <img src="assets/pre processing.png" alt="Hexagonal to Skewed Grid Pre-processing" width="85%">
-</p>
+| Raw Hexagonal Layer Geometry | Post Pre-processing: Skewed Grid $(u, v)$ |
+| :---: | :---: |
+| <img src="assets/esagon.png" alt="Raw Hexagonal Layer Geometry" width="100%"> | <img src="assets/pre processing.png" alt="Hexagonal to Skewed Grid Pre-processing" width="100%"> |
 
 ---
 
@@ -122,9 +122,9 @@ $$\mathcal{L} = \frac{1}{N} \sum_{i=1}^{N} w_i \cdot \ln\left(\cosh\left(\frac{E
 
 * **Optimizer & Schedule:** `AdamW` with decoupled weight decay, `OneCycleLR` (peak LR `5e-4`, cosine annealing) for 120 epochs, and gradient clipping (`max_norm = 1.0`).
 
-<p align="center">
-  <img src="assets/stacked_fits.png" alt="Residual Distributions CNN vs Reco Baseline" width="85%">
-</p>
+| Reco Baseline (Pre-CNN) | 3D CNN (`HGCAL_Net`) |
+| :---: | :---: |
+| <img src="assets/stacked_fits_reco.png" alt="Residual Distributions Reco Baseline" width="100%"> | <img src="assets/stacked_fits.png" alt="Residual Distributions CNN Model" width="100%"> |
 
 ---
 
