@@ -39,7 +39,7 @@ $$u = \frac{2}{\sqrt{3}}\left(\frac{x}{d}\right), \qquad v = \frac{y}{d} - \frac
 
 | Raw Hexagonal Layer Geometry | Post Pre-processing: Skewed Grid $(u, v)$ |
 | :---: | :---: |
-| <img src="assets/esagon.png" alt="Raw Hexagonal Layer Geometry" width="100%"> | <img src="assets/pre processing.png" alt="Hexagonal to Skewed Grid Pre-processing" width="100%"> |
+| <img src="assets/esagono.png" alt="Raw Hexagonal Layer Geometry" width="100%"> | <img src="assets/pre processing.png" alt="Hexagonal to Skewed Grid Pre-processing" width="100%"> |
 
 ---
 
