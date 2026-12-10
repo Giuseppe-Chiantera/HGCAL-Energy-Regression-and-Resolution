@@ -1,18 +1,51 @@
 # Electron Energy Regression in the CMS High-Granularity Calorimeter Prototype
 
-A 3D convolutional neural network (CNN) for electron energy regression in the CMS High-Granularity Calorimeter (HGCAL) prototype, trained on simulated testbeam data. The model learns to correct for shower leakage and non-uniformities, achieving better energy resolution than the simple raw-sum baseline across the full beam energy range (10–350 GeV). Developed as a university project for a Machine Learning Techniques for Physics course, with training and inference running on Google Colab free-tier resources. Inspired by the original work: arXiv:2309.06582
+[![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-3D%20CNN-ee4c2c.svg)](https://pytorch.org/)
+[![ROOT](https://img.shields.io/badge/CERN%20ROOT-RooFit-0053a1.svg)](https://root.cern/)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.7504164.svg)](https://doi.org/10.5281/zenodo.7504164)
+
+A physics-informed **3D Convolutional Neural Network (`HGCAL_Net`)** for electron/positron energy regression in the electromagnetic section (**CE-E**) of the **CMS High-Granularity Calorimeter (HGCAL)** testbeam prototype, trained on GEANT4 simulated data. The model learns to compensate for longitudinal shower leakage and detector non-uniformities, outperforming the raw-sum energy baseline across the full beam energy range (**10–350 GeV**).
+
+Developed as the final project for the *Machine Learning Techniques for Particle Physics* course (March 2026), inspired by [arXiv:2309.06582](https://arxiv.org/abs/2309.06582).
 
 ---
 
-## Physics context
+## Key Results
 
-The HGCAL is a sampling calorimeter with 28 silicon layers providing fine 3D spatial resolution. Each electron shower produces thousands of silicon hits (`rechits`) per event, recording position (x, y, z) and deposited energy. The naive energy estimator — summing all rechit energies — is degraded by shower leakage, dead material, and non-uniform response. This project treats the 3D hit pattern as a voxel image and trains a CNN to regress the true beam energy directly.
+Evaluated on a dedicated test set of **200,000 unseen events** across 12 energy bins (10–350 GeV). Residual distributions $(E_{\text{pred}} - E_{\text{true}})$ in each bin are fitted with a **Double-Sided Crystal Ball (DSCB)** function via `RooFit` to extract $\sigma(E)$, and the energy resolution curve is parameterized as $\frac{\sigma(E)}{E} = \frac{S}{\sqrt{E}} \oplus C$:
+
+| Model | Stochastic Term ($S$) | Constant Term ($C$) | Key Takeaway |
+| :--- | :---: | :---: | :--- |
+| **3D CNN (`HGCAL_Net`)** | **20.51%** | **0.19%** | **~69% reduction in $C$**, compensating for shower leakage & non-linearities |
+| **SUM Baseline** | 21.19% | 0.62% | Pronounced negative bias due to longitudinal leakage |
+
+<p align="center">
+  <img src="assets/energy_resolution.png" alt="HGCAL Energy Resolution Comparison" width="85%">
+</p>
 
 ---
 
-## Pipeline overview
+## Physics Context & Hexagonal Pre-processing
 
-```
+For the High-Luminosity LHC (HL-LHC) upgrade, the CMS endcap calorimeters will be replaced by HGCAL, a sampling calorimeter featuring hexagonal silicon sensors (128 channels/module, pitch $d = 1.12\text{ cm}$, mean Molière radius $R_M \approx 2.55\text{ cm}$) across 28 sampling layers ($26\,X_0$) in the CE-E prototype.
+
+Each simulated event records calibrated `rechits` with position $(x, y, z)$ and deposited energy ($\ge 0.5\text{ MIP}$). Mapping hexagonal sensor centers onto a standard Cartesian grid introduces empty grid voids and geometric distortion. To preserve neighborhood relationships without voids for 3D convolutional kernels, coordinates are mapped into a **skewed axial coordinate system $(u, v)$**:
+
+$$u = \frac{2}{\sqrt{3}}\left(\frac{x}{d}\right), \qquad v = \frac{y}{d} - \frac{x}{d\sqrt{3}}$$
+
+* **Voxelization:** $(u, v, z)$ coordinates are discretized into a fixed **$28 \times 15 \times 15$** tensor (Depth $\times$ Height $\times$ Width), summing calibrated hit energies inside each voxel.
+* **Calibration & Log-Scaling:** Hit energies are converted from MIPs to GeV ($\alpha_{\text{fix}} = 10.6\text{ MeV/MIP}$) and log-transformed via $\ln(1 + x)$ alongside target energies (`expm1` inverted at inference) to compress the 10–350 GeV dynamic range and stabilize gradient descent.
+
+<p align="center">
+  <img src="assets/hex_to_skewed_grid.png" alt="Hexagonal to Skewed Grid Pre-processing" width="85%">
+</p>
+
+---
+
+## Pipeline Overview
+
+```text
 hgcal_electron_data.h5
         │
         ▼
@@ -30,19 +63,24 @@ hgcal_electron_data.h5
 05_inference.ipynb                →  y_pred_gev.npy  +  y_true_gev.npy  +  energies_reco.npy
         │
         ▼
-scripts/resolution_fit.py         →  resolution plots (PNG/PDF)
+scripts/resolution_fit.py         →  DSCB residual fits & resolution plots (PNG/PDF)
 ```
 
 ---
 
-## Repository structure
+## Repository Structure
 
-```
-hgcal-electron-energy-regression/
+```text
+HGCAL-Energy-Regression-and-Resolution/
 ├── README.md
 ├── requirements.txt
-├── environment.yml            # conda env with ROOT included
+├── environment.yml            # Conda environment with CERN ROOT / RooFit
 ├── .gitignore
+├── assets/                    # Architecture diagrams and evaluation plots
+│   ├── energy_resolution.png
+│   ├── hex_to_skewed_grid.png
+│   ├── model_architecture.png
+│   └── residuals_comparison.png
 ├── notebooks/
 │   ├── 01_converting_into_chunks.ipynb
 │   ├── 02_data_analysis.ipynb
@@ -52,65 +90,69 @@ hgcal-electron-energy-regression/
 ├── scripts/
 │   └── resolution_fit.py
 └── data/
-    └── README.md              # data format description and access instructions
+    └── README.md              # HDF5 schema description and access instructions
 ```
 
 ---
 
-## Model architecture (`HGCAL_Net`)
+## Model Architecture (`HGCAL_Net`)
 
-Input: `(B, 1, 28, 15, 15)` voxel tensor — one channel, 28 layers, 15×15 transverse grid.  
-The network combines learned convolutional features with hand-crafted physics observables:
+Input: `(B, 1, 28, 15, 15)` voxel tensor — 1 energy channel, 28 longitudinal layers, $15 \times 15$ skewed transverse grid.  
+The network (**543,905 trainable parameters**) fuses learned 3D convolutional features (**1,056 dims**) with **31 explicit physics-informed observables**:
 
 | Block | Details |
-|---|---|
-| Conv1 | `Conv3d(1→32, k=(1,3,3), padding=(0,1,1)` — captures transverse patterns within a single layer |
-| Conv2 | `Conv3d(32→64, k=(3,1,1)), padding=(1,0,0)` + BatchNorm — captures longitudinal shower development |
-| Conv3 | `Conv3d(64→128, k=3, padding=(1,2,2) dilation=(1,2,2))` + BatchNorm — wider receptive field |
-| Bottleneck | `Conv3d(128→32, k=1)` |
-| Spatial pool | `AdaptiveAvgPool3d((2,4,4))` |
-| Global pool | `AdaptiveAvgPool3d(1)` |
-| Physics features | Total energy (log-normalised), longitudinal centre-of-gravity, per-layer energy profile `E(z)`, lateral spread |
-| FC head | `Linear(1065→256→128→1)` with SiLU activations and dropout |
+| :--- | :--- |
+| **Conv1** | `Conv3d(1 → 32, k=(1,3,3), padding=(0,1,1))` + `SiLU` — captures transverse shower shape per layer |
+| **Conv2** | `Conv3d(32 → 64, k=(3,1,1), padding=(1,0,0))` + `BatchNorm3d` + `SiLU` — captures longitudinal shower evolution |
+| **Conv3** | `Conv3d(64 → 128, k=(3,3,3), padding=(1,2,2), dilation=(1,2,2))` + `BatchNorm3d` + `SiLU` — expands receptive field |
+| **Bottleneck** | `Conv3d(128 → 32, k=(1,1,1))` — channel compression before pooling |
+| **Spatial Pool** | `AdaptiveAvgPool3d((2,4,4))` $\to$ flattened to `1024` dims |
+| **Global Pool** | `AdaptiveAvgPool3d((1,1,1))` $\to$ flattened to `32` dims |
+| **Physics Features (31 dims)** | Log-normalized total energy (`g_sum`, 1), longitudinal center-of-gravity (`z_cg`, 1), layer-by-layer energy profile (`E_z`, 28), transverse lateral spread (`lat_spread`, 1) |
+| **FC Head** | `Linear(1087 → 256 → 128 → 1)` with `SiLU` activations and `Dropout(0.2 / 0.1)` |
 
-The input voxels and target energies are log-transformed before training: `log1p(E × 0.01)` for voxels and `log1p(E)` for targets. Predictions are inverted with `expm1` at inference time.
+<p align="center">
+  <img src="assets/model_architecture.png" alt="HGCAL_Net 3D CNN Architecture" width="90%">
+</p>
 
 ---
 
-## Results
+## Training & Loss Function
 
-Energy resolution is extracted by fitting the residual distribution `(E_pred − E_true)` in each energy bin with a Double-Sided Crystal Ball (DSCB) function using RooFit. The stochastic (S) and constant (C) terms are obtained from a fit to `σ(E)/E` vs `1/√E`:
+Due to free-tier GPU/RAM constraints, the model is trained on **210k events** and validated on **45k events** (with 200k held out for testing). To directly optimize relative energy resolution while remaining robust to asymmetric leakage outliers, training minimizes a **custom energy-weighted relative Log-Cosh loss**:
 
-| Model | S (%) | C (%) |
-|---|---|---|
-| CNN | 20.51% | 0.19% |
-| SUM baseline | 21.19% | 0.62% |
+$$\mathcal{L} = \frac{1}{N} \sum_{i=1}^{N} w_i \cdot \ln\left(\cosh\left(\frac{E_{\text{pred}, i} - E_{\text{true}, i}}{E_{\text{pred}, i} + \epsilon}\right)\right), \qquad w_i = \frac{(E_{\text{reco}, i} + 1)^{0.5}}{\langle (E_{\text{reco}} + 1)^{0.5} \rangle}$$
 
+* **Optimizer & Schedule:** `AdamW` with decoupled weight decay, `OneCycleLR` (peak LR `5e-4`, cosine annealing) for 120 epochs, and gradient clipping (`max_norm = 1.0`).
+
+<p align="center">
+  <img src="assets/residuals_comparison.png" alt="Residual Distributions CNN vs Reco Baseline" width="85%">
+</p>
 
 ---
 
 ## Setup
 
-### Python environment (PyTorch + data processing)
+### 1. Python Environment (PyTorch & Data Processing)
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### ROOT / RooFit (required only for `resolution_fit.py`)
+### 2. ROOT / RooFit (Required only for `scripts/resolution_fit.py`)
 
-ROOT is not pip-installable in the standard way. The recommended approach is via conda:
+ROOT is not pip-installable via PyPI. Create the dedicated Conda environment:
 
 ```bash
 conda env create -f environment.yml
 conda activate hgcal
 ```
 
-Or install a pre-built binary from [https://root.cern/install](https://root.cern/install) and ensure `import ROOT` works in your Python environment.
+Alternatively, install a pre-built binary from [root.cern/install](https://root.cern/install) and verify that `import ROOT` succeeds in your Python environment.
 
-### Google Colab
+### 3. Google Colab
 
-Notebooks 03–05 were developed on Google Colab with GPU acceleration (T4). Mount your Google Drive and update the path variables at the top of each notebook. Install `awkward` if not present:
+Notebooks `03`–`05` were developed and trained on Google Colab using an **NVIDIA T4 GPU**. Mount your Google Drive, update the directory paths at the top of each notebook, and install `awkward` if missing:
 
 ```python
 !pip install awkward
@@ -120,41 +162,56 @@ Notebooks 03–05 were developed on Google Colab with GPU acceleration (T4). Mou
 
 ## Data
 
-The raw dataset is publicly available on Zenodo:
+The raw GEANT4 dataset is publicly available on Zenodo:
 
-**Bhargav Joshi, Alpana Alpana (2023). *Electron Energy Regression in High-Granularity Calorimeter Prototype*. Zenodo.**
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.7504164.svg)](https://doi.org/10.5281/zenodo.7504164)
+> **Bhargav Joshi, Alpana Alpana (2023).** *Electron Energy Regression in High-Granularity Calorimeter Prototype*. Zenodo. [doi:10.5281/zenodo.7504164](https://doi.org/10.5281/zenodo.7504164)
 
-The file used in this project is `hgcal_electron_data_0001.h5.gz` (2.8 GB compressed). Extract it before use:
+Download `hgcal_electron_data_0001.h5.gz` (2.8 GB compressed) and extract it before running the pipeline:
+
 ```bash
 gunzip hgcal_electron_data_0001.h5.gz
 ```
 
-The dataset consists of ~648k simulated electron events in the energy range 10–350 GeV. See [`data/README.md`](data/README.md) for the full HDF5 schema. Large files (`.h5`, `.npy`, `.parquet`, `.pth`) are excluded from this repository via `.gitignore`.
+The dataset contains ~648k simulated electron/positron events in the **10–350 GeV** range. In `01_converting_into_chunks.ipynb`, events are partitioned into 100k-event Parquet chunks and downcast from `float64` to `float32` to prevent RAM saturation. See [`data/README.md`](data/README.md) for the full HDF5 schema. Large binary artifacts (`.h5`, `.parquet`, `.npy`, `.pth`) are excluded via `.gitignore`.
 
-## Reproducing results
+---
+
+## Reproducing Results
 
 ```bash
-# 1. Convert HDF5 to Parquet chunks (run locally, ~648k events)
+# 1. Convert HDF5 to float32 Parquet chunks (run locally, ~648k events)
 jupyter nbconvert --to notebook --execute notebooks/01_converting_into_chunks.ipynb
 
-# 2. Exploratory data analysis
+# 2. Exploratory data analysis (Longo longitudinal profiles, Molière radius)
 jupyter nbconvert --to notebook --execute notebooks/02_data_analysis.ipynb
 
-# 3. Voxelization (run on Colab or GPU machine)
+# 3. Skewed-grid (u, v) voxelization (run on Colab / GPU)
 #    Output: dataset_voxel*.npy, target_energy*.npy
 
-# 4. Train the CNN (Colab A100 recommended)
+# 4. Train HGCAL_Net (Colab T4 GPU, 120 epochs)
 #    Output: cnn3d_final_model.pth
 
-# 5. Inference
+# 5. Run inference on the 200k test set
 #    Output: y_pred_gev.npy, y_true_gev.npy, energies_reco.npy
 
-# 6. Resolution fits (requires ROOT)
+# 6. Perform RooFit Double-Sided Crystal Ball fits and generate resolution curves
 python scripts/resolution_fit.py
 ```
 
 ---
+
+## Citation & Acknowledgements
+
+This work is inspired by and uses the dataset from:
+> R. Rusack, B. Joshi, A. Alpana, S. Sharma, T. Vadnais (2023). *Electron Energy Regression in the CMS High-Granularity Calorimeter Prototype*. [arXiv:2309.06582](https://arxiv.org/abs/2309.06582) [hep-ex]
+
+The HGCAL detector design is described in the CMS Technical Design Report: [CMS-TDR-019](https://cds.cern.ch/record/2293646).
+
+---
+
+## Author
+
+**Giuseppe Chiantera** — [GitHub](https://github.com/Giuseppe-Chiantera)
 
 ## Citation / acknowledgements
 
